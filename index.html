@@ -1,0 +1,379 @@
+﻿<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>画像めくり五目並べ（指定画像版）</title>
+    <style>
+        body {
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            background-color: #222;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            overflow: hidden;
+        }
+
+        /* 操作パネル */
+        .controls {
+            flex: 0 0 auto;
+            margin-bottom: 1vh;
+            display: flex;
+            gap: 20px;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .status { font-weight: bold; font-size: 1.2rem; text-shadow: 1px 1px 2px black; }
+        
+        .btn {
+            background: #555;
+            color: white;
+            padding: 8px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 1rem;
+            border: 1px solid #777;
+        }
+        .btn:hover { background: #777; }
+
+        /* 盤面エリア */
+        .board-container {
+            /* 画面の短い辺の92%の正方形 */
+            width: 92vmin;
+            height: 92vmin;
+            position: relative;
+            background: #fff;
+            box-shadow: 0 0 20px rgba(0,0,0,0.8);
+            border-radius: 4px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .board {
+            width: 100%;
+            height: 100%;
+            display: grid;
+            grid-template-columns: repeat(15, 1fr);
+            grid-template-rows: repeat(15, 1fr);
+            
+            background-size: cover;
+            background-position: center;
+        }
+
+        /* セル（最初は板） */
+        .cell {
+            background-color: #deb887; /* 木の色 */
+            border: 1px solid rgba(0,0,0,0.15);
+            position: relative;
+            cursor: pointer;
+            box-sizing: border-box;
+        }
+
+        /* 石が置かれた時のスタイル（透明化） */
+        .cell.taken {
+            background-color: transparent !important;
+            border: none;
+        }
+
+        /* 石（枠）のデザイン */
+        .stone-ring {
+            width: 90%;
+            height: 90%;
+            border-radius: 50%;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            box-sizing: border-box;
+            box-shadow: 1px 1px 4px rgba(0,0,0,0.6);
+        }
+
+        .stone-ring.black { border: 4px solid #000; }
+        .stone-ring.white { border: 4px solid #fff; }
+
+        @media (max-width: 600px) {
+            .stone-ring.black { border: 2px solid #000; }
+            .stone-ring.white { border: 2px solid #fff; }
+        }
+
+        /* 最新の手マーカー */
+        .last-move-marker {
+            position: absolute;
+            width: 15%;
+            height: 15%;
+            background: red;
+            border-radius: 50%;
+            top: 5%;
+            right: 5%;
+            box-shadow: 0 0 3px white;
+        }
+
+        /* 勝敗ポップアップ */
+        #message-overlay {
+            position: absolute;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            display: none;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 100;
+        }
+        #message-text {
+            color: white;
+            font-size: 2.5rem;
+            margin-bottom: 30px;
+            font-weight: bold;
+            text-align: center;
+        }
+        .big-btn {
+            font-size: 1.5rem;
+            padding: 15px 40px;
+            background: #4CAF50;
+            border: none;
+            color: white;
+            border-radius: 10px;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <div class="status" id="status">あなたの番（黒）</div>
+        <button class="btn" onclick="resetGame()">最初から</button>
+    </div>
+
+    <div class="board-container">
+        <div class="board" id="board"></div>
+    </div>
+
+    <div id="message-overlay">
+        <div id="message-text"></div>
+        <button class="big-btn" onclick="resetGame()">もう一回遊ぶ</button>
+    </div>
+
+<script>
+    /* ==================================================
+      hnnj.jpeg
+       ================================================== */
+    const TARGET_IMAGE = 'https://www.floral-village.info/up/hnnj.jpeg';
+    const BOARD_SIZE = 15;
+    const boardEl = document.getElementById('board');
+    const statusEl = document.getElementById('status');
+    const overlay = document.getElementById('message-overlay');
+    const msgText = document.getElementById('message-text');
+    
+    let boardData = []; 
+    let gameActive = true;
+    let isCpuTurn = false;
+
+    // ゲーム初期化
+    function initGame() {
+        boardEl.innerHTML = '';
+        boardData = Array(BOARD_SIZE * BOARD_SIZE).fill(0);
+        gameActive = true;
+        isCpuTurn = false;
+        statusEl.innerText = "あなたの番（黒）";
+        overlay.style.display = 'none';
+
+        // 背景画像を設定
+        boardEl.style.backgroundImage = `url('${TARGET_IMAGE}')`;
+
+        const fragment = document.createDocumentFragment();
+        for (let i = 0; i < BOARD_SIZE * BOARD_SIZE; i++) {
+            const cell = document.createElement('div');
+            cell.classList.add('cell');
+            cell.dataset.index = i;
+            cell.addEventListener('click', onCellClick);
+            fragment.appendChild(cell);
+        }
+        boardEl.appendChild(fragment);
+    }
+
+    // クリック処理
+    function onCellClick(e) {
+        const cell = e.target.closest('.cell');
+        if (!cell) return;
+        const idx = parseInt(cell.dataset.index);
+        
+        if (!gameActive || isCpuTurn || boardData[idx] !== 0) return;
+
+        putStone(idx, 1);
+
+        if (checkWin(idx, 1)) {
+            showResult("あなたの勝ち！🎉", "#4CAF50");
+            return;
+        }
+        if (!boardData.includes(0)) {
+            showResult("引き分け", "#ccc");
+            return;
+        }
+
+        isCpuTurn = true;
+        statusEl.innerText = "考え中...";
+        requestAnimationFrame(() => {
+            setTimeout(cpuMove, 100);
+        });
+    }
+
+    // 石を置く（透明化）
+    function putStone(idx, player) {
+        boardData[idx] = player;
+        const cell = boardEl.children[idx];
+        
+        cell.classList.add('taken'); // これで透明になる
+        
+        // 前のマーカー削除
+        const last = document.querySelector('.last-move-marker');
+        if (last) last.remove();
+
+        // 枠追加
+        const ring = document.createElement('div');
+        ring.classList.add('stone-ring');
+        ring.classList.add(player === 1 ? 'black' : 'white');
+        cell.appendChild(ring);
+
+        // マーカー追加
+        const marker = document.createElement('div');
+        marker.classList.add('last-move-marker');
+        cell.appendChild(marker);
+    }
+
+    // CPU思考ロジック
+    function cpuMove() {
+        if (!gameActive) return;
+        let bestScore = -1;
+        let bestMoves = [];
+
+        for (let i = 0; i < BOARD_SIZE * BOARD_SIZE; i++) {
+            if (boardData[i] !== 0) continue;
+            
+            let attack = evaluatePoint(i, 2); 
+            let defense = evaluatePoint(i, 1);
+            let score = Math.max(attack, defense);
+
+            if (attack >= 10000) score = 20000;
+            else if (defense >= 10000) score = 15000;
+            else if (attack >= 5000) score = 12000;
+            else if (defense >= 5000) score = 11000;
+
+            // 中央ボーナス
+            const x = i % BOARD_SIZE;
+            const y = Math.floor(i / BOARD_SIZE);
+            const dist = Math.abs(x - 7) + Math.abs(y - 7);
+            score += (10 - dist);
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestMoves = [i];
+            } else if (score === bestScore) {
+                bestMoves.push(i);
+            }
+        }
+
+        const move = bestMoves.length > 0 ? bestMoves[Math.floor(Math.random() * bestMoves.length)] : 0;
+        putStone(move, 2);
+
+        if (checkWin(move, 2)) {
+            showResult("PCの勝ち…🤖", "#ff5252");
+        } else if (!boardData.includes(0)) {
+            showResult("引き分け", "#ccc");
+        } else {
+            isCpuTurn = false;
+            statusEl.innerText = "あなたの番（黒）";
+        }
+    }
+
+    // 評価関数
+    function evaluatePoint(idx, player) {
+        const x = idx % BOARD_SIZE;
+        const y = Math.floor(idx / BOARD_SIZE);
+        const directions = [[1,0], [0,1], [1,1], [1,-1]];
+        let totalScore = 0;
+
+        for (let d of directions) {
+            let count = 1; 
+            let open = 0;
+            // 正方向
+            for (let k = 1; k < 5; k++) {
+                const nx = x + d[0] * k;
+                const ny = y + d[1] * k;
+                if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) break;
+                const nIdx = ny * BOARD_SIZE + nx;
+                if (boardData[nIdx] === player) count++;
+                else if (boardData[nIdx] === 0) { open++; break; } 
+                else break;
+            }
+            // 逆方向
+            for (let k = 1; k < 5; k++) {
+                const nx = x - d[0] * k;
+                const ny = y - d[1] * k;
+                if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) break;
+                const nIdx = ny * BOARD_SIZE + nx;
+                if (boardData[nIdx] === player) count++;
+                else if (boardData[nIdx] === 0) { open++; break; }
+                else break;
+            }
+
+            if (count >= 5) totalScore += 10000;
+            else if (count === 4) {
+                if (open >= 1) totalScore += 5000;
+                else totalScore += 1000;
+            } 
+            else if (count === 3) {
+                if (open >= 2) totalScore += 1000;
+                else totalScore += 100;
+            }
+            else if (count === 2 && open >= 2) totalScore += 50;
+        }
+        return totalScore;
+    }
+
+    function checkWin(idx, player) {
+        const x = idx % BOARD_SIZE;
+        const y = Math.floor(idx / BOARD_SIZE);
+        const directions = [[1,0], [0,1], [1,1], [1,-1]];
+        for (let d of directions) {
+            let count = 1;
+            for (let k = 1; k < 5; k++) {
+                const nx = x + d[0] * k;
+                const ny = y + d[1] * k;
+                if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) break;
+                if (boardData[ny * BOARD_SIZE + nx] !== player) break;
+                count++;
+            }
+            for (let k = 1; k < 5; k++) {
+                const nx = x - d[0] * k;
+                const ny = y - d[1] * k;
+                if (nx < 0 || nx >= BOARD_SIZE || ny < 0 || ny >= BOARD_SIZE) break;
+                if (boardData[ny * BOARD_SIZE + nx] !== player) break;
+                count++;
+            }
+            if (count >= 5) return true;
+        }
+        return false;
+    }
+
+    function showResult(text, color) {
+        gameActive = false;
+        msgText.innerText = text;
+        msgText.style.color = color;
+        overlay.style.display = 'flex';
+    }
+
+    function resetGame() {
+        initGame();
+    }
+
+    initGame();
+</script>
+
+</body>
+</html>
